@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Food Lion Clip All Coupons
 // @namespace    https://www.foodlion.com/
-// @version      2026-10-23
+// @version      2026-12-04
 // @description  Click all visible coupon buttons on Food Lion digital coupons pages
 // @author       Evan Ross (evan@eross.com)
-// @match        https://foodlion.com/savings/coupons/browse
-// @match        https://www.foodlion.com/savings/coupons/*
+// @match        https://foodlion.com/savings/coupons*
+// @match        https://www.foodlion.com/savings/coupons*
 // @grant        none
 // @updateURL    https://gitlab.com/EvanRoss/tampermonkey/-/raw/main/FoodLion.user.js
 // @downloadURL  https://gitlab.com/EvanRoss/tampermonkey/-/raw/main/FoodLion.user.js
@@ -153,7 +153,7 @@
     await clickAllCouponButtons();
   }
 
-  const COUPONS_PATH_RE = /^\/savings\/coupons\/browse/;
+  const COUPONS_PATH_RE = /^\/savings\/coupons(\/|$)/;
   let running = false;
 
   function isCouponsPage() {
@@ -175,15 +175,13 @@
       });
   }
 
-  // @match now covers the whole site (not just the coupons path) so this
-  // script is present from the moment you land on the homepage. Food Lion is
-  // a client-routed SPA: clicking Coupons from the hamburger menu updates the
-  // URL via history.pushState instead of a real navigation, which never fires
-  // a fresh "load" event and never triggers Tampermonkey's own document-match
-  // re-injection (that only happens on an actual navigation to a matching
-  // URL). Hooking pushState/replaceState/popstate lets the script notice the
-  // SPA route change itself and start once the path becomes the coupons page.
-  // ai: claude-sonnet-5 | 2026-08-12
+  // Food Lion is a client-routed SPA: once this script is injected (per
+  // @match), navigating between coupon sub-paths (e.g. /savings/coupons to
+  // /savings/coupons/browse) happens via history.pushState instead of a real
+  // navigation, which never fires a fresh "load" event. Hooking
+  // pushState/replaceState/popstate lets the script notice the SPA route
+  // change itself and (re)start whenever the path is still a coupons page.
+  // ai: claude-sonnet-5 | 2026-12-04
   function watchForCouponsRoute() {
     const originalPushState = history.pushState;
     history.pushState = function (...args) {
