@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nextdoor
 // @namespace    http://tampermonkey.net/
-// @version      2026-11-20
+// @version      2026-12-04
 // @description  try to take over the world!
 // @author       You
 // @match        https://nextdoor.com/*
@@ -229,6 +229,43 @@
   // post (events, business posts) fall through to null.
   const MAX_FIBER_DEPTH = 15
 
+  // ai: claude-sonnet-5 | 2026-12-04
+  // Nextdoor's own SPA keeps the "For you" feed's client-side cache around
+  // across in-app navigation (e.g. Home -> For Sale & Free -> Home) and
+  // re-renders a feed item from that stale cache even right after
+  // muteFeedItem confirmed the mute server-side -- confirmed live: a hard
+  // page reload immediately after muting correctly drops the post, but an
+  // in-app nav away and back with no reload brings the exact same
+  // (still-muted) shareId right back. Nextdoor's own cache is outside this
+  // script's control, so remember every id this script has muted, in
+  // localStorage (survives a browser restart, not just this tick loop), and
+  // re-hide any of them on every tick regardless of what Nextdoor's cache
+  // tries to show -- see rememberMutedId/hideRememberedMutedPosts below.
+  const MUTED_IDS_KEY = 'nd-muted-feed-item-ids'
+  const MAX_REMEMBERED_MUTED_IDS = 5000
+
+  function loadMutedIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MUTED_IDS_KEY) || '[]')
+      return new Set(Array.isArray(raw) ? raw : [])
+    } catch {
+      return new Set()
+    }
+  }
+
+  const mutedIds = loadMutedIds()
+
+  function rememberMutedId(feedItemId) {
+    if (!feedItemId || mutedIds.has(feedItemId)) return
+    mutedIds.add(feedItemId)
+    // Oldest-first eviction once the set grows past the cap -- a Set iterates
+    // in insertion order, so its first entry is also its oldest.
+    while (mutedIds.size > MAX_REMEMBERED_MUTED_IDS) {
+      mutedIds.delete(mutedIds.values().next().value)
+    }
+    localStorage.setItem(MUTED_IDS_KEY, JSON.stringify([...mutedIds]))
+  }
+
   function getFeedItemId($post) {
     const container = $post.closest('[id^="feedItem_"]')[0]
     if (!container) return null
@@ -240,6 +277,21 @@
       fiber = fiber.return
     }
     return null
+  }
+
+  // ai: claude-sonnet-5 | 2026-12-04
+  // Runs every tick (see rememberMutedId's comment above): hides any
+  // currently-rendered card whose shareId this script has already muted,
+  // independent of hideOrLog's DEBUG gate -- a post the user explicitly chose
+  // to permanently hide isn't a content-filter guess that might be too broad,
+  // so it always hides, DEBUG or not.
+  function hideRememberedMutedPosts() {
+    if (!mutedIds.size) return
+    $('div[data-testid="feed-item-card"]').each(function () {
+      const $post = $(this)
+      const feedItemId = getFeedItemId($post)
+      if (feedItemId && mutedIds.has(feedItemId)) $post.hide()
+    })
   }
 
   // ai: claude-sonnet-4-6 | 2026-06-19
@@ -339,6 +391,7 @@
           })
           if (muted) {
             console.info(`[nextdoor] muted ${feedItemId}`)
+            rememberMutedId(feedItemId) // ai: claude-sonnet-5 | 2026-12-04
             $post.hide()
           } else {
             $btn.text('✕ Hide failed — retry').prop('disabled', false)
@@ -381,6 +434,10 @@
   }
 
   function hideUnwanted() {
+    // ai: claude-sonnet-5 | 2026-12-04 -- re-assert every permanent Hide against
+    // Nextdoor's own stale SPA cache (see rememberMutedId's comment above)
+    hideRememberedMutedPosts()
+
     // Get rid of all the For Sale ads
     hideForSale()
 
